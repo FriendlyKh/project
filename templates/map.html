@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Map</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: Arial, sans-serif; display: flex; }
+        #map { height: 100vh; flex: 1; transition: all 0.3s ease; }
+
+        /* Top bar buttons */
+        .map-btn {
+            position: absolute;
+            z-index: 1000;
+            background: white;
+            border: none;
+            padding: 10px 16px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        .map-btn:hover { background: #f0f0f0; }
+        #locate-btn { top: 20px; right: 20px; }
+        #settings-btn { top: 20px; right: 170px; }
+
+        /* Settings panel */
+        #settings-panel {
+            display: none;
+            position: absolute;
+            top: 64px;
+            right: 20px;
+            z-index: 1001;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+            padding: 20px;
+            width: 280px;
+        }
+        #settings-panel.open { display: block; }
+        #settings-panel h3 { font-size: 15px; margin-bottom: 14px; color: #1e1e2e; }
+
+        .setting-row { margin-bottom: 16px; }
+        .setting-row label { font-size: 13px; color: #555; display: block; margin-bottom: 6px; }
+        .setting-row .range-wrap { display: flex; align-items: center; gap: 10px; }
+        .setting-row input[type=range] { flex: 1; accent-color: #3b82f6; }
+        .setting-row .range-val {
+            font-size: 14px; font-weight: bold; color: #3b82f6;
+            min-width: 48px; text-align: right;
+        }
+
+        .setting-toggle {
+            display: flex; align-items: center; justify-content: space-between;
+        }
+        .toggle-switch {
+            position: relative; width: 40px; height: 22px;
+        }
+        .toggle-switch input { opacity: 0; width: 0; height: 0; }
+        .toggle-slider {
+            position: absolute; inset: 0; background: #ccc;
+            border-radius: 22px; cursor: pointer; transition: 0.2s;
+        }
+        .toggle-slider:before {
+            content: ""; position: absolute;
+            width: 16px; height: 16px; left: 3px; bottom: 3px;
+            background: white; border-radius: 50%; transition: 0.2s;
+        }
+        .toggle-switch input:checked + .toggle-slider { background: #3b82f6; }
+        .toggle-switch input:checked + .toggle-slider:before { transform: translateX(18px); }
+
+        #apply-settings-btn {
+            width: 100%; padding: 9px; background: #1e1e2e; color: white;
+            border: none; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: bold;
+        }
+        #apply-settings-btn:hover { background: #3b3b52; }
+
+        /* Recommendation bar */
+        #rec-bar {
+            display: none;
+            position: absolute;
+            top: 70px; left: 50%;
+            transform: translateX(-50%);
+            z-index: 1000;
+            background: #1e1e2e;
+            color: white;
+            border-radius: 10px;
+            padding: 8px 16px;
+            font-size: 13px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            white-space: nowrap;
+        }
+        #rec-bar span { color: #4ade80; font-weight: bold; }
+
+        /* Route panel */
+        #route-panel {
+            display: none;
+            position: absolute;
+            bottom: 30px; left: 50%;
+            transform: translateX(-50%);
+            z-index: 1000;
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+            padding: 16px 24px;
+            min-width: 340px; max-width: 90vw;
+            flex-direction: column; gap: 12px;
+        }
+        #route-panel.active { display: flex; }
+        .route-top { display: flex; align-items: center; gap: 16px; }
+        .route-stat { display: flex; flex-direction: column; align-items: center; flex: 1; }
+        .route-stat .value { font-size: 26px; font-weight: bold; color: #1e1e2e; line-height: 1; }
+        .route-stat .label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 3px; }
+        .route-divider { width: 1px; height: 36px; background: #eee; }
+        .route-destination { flex: 2; }
+        .route-destination .dest-name { font-size: 14px; font-weight: bold; color: #1e1e2e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+        .route-destination .dest-label { font-size: 11px; color: #888; margin-top: 2px; }
+        #clear-route-btn { background: #fee2e2; color: #e74c3c; border: none; border-radius: 8px; padding: 8px 12px; cursor: pointer; font-size: 12px; font-weight: bold; }
+        #clear-route-btn:hover { background: #fecaca; }
+        .mode-selector { display: flex; gap: 8px; justify-content: center; }
+        .mode-btn { flex: 1; padding: 7px; border: 2px solid #eee; border-radius: 8px; background: white; cursor: pointer; font-size: 18px; text-align: center; transition: all 0.15s; }
+        .mode-btn:hover { border-color: #3b82f6; }
+        .mode-btn.active { border-color: #3b82f6; background: #eff6ff; }
+        .mode-btn span { display: block; font-size: 10px; color: #888; margin-top: 2px; }
+        .arrival-time { text-align: center; font-size: 12px; color: #888; }
+        .arrival-time strong { color: #1e1e2e; }
+
+        /* Floating label */
+        .pin-label { background: white; border-radius: 6px; padding: 4px 8px; font-size: 12px; font-weight: bold; color: #1e1e2e; box-shadow: 0 2px 6px rgba(0,0,0,0.2); white-space: nowrap; }
+        .pin-label.closed { background: #fee2e2; color: #e74c3c; }
+        .pin-label.recommended { background: #dcfce7; color: #166534; border: 1.5px solid #4ade80; }
+
+        /* Modal */
+        #modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 2000; justify-content: center; align-items: center; }
+        #modal-overlay.active { display: flex; }
+        #modal { background: white; border-radius: 12px; padding: 28px; max-width: 420px; width: 90%; box-shadow: 0 8px 32px rgba(0,0,0,0.2); position: relative; }
+        #modal h2 { font-size: 18px; margin-bottom: 4px; color: #1e1e2e; }
+        #modal .summary { font-size: 13px; color: #888; margin-bottom: 8px; font-style: italic; }
+        #modal .divider { border: none; border-top: 1px solid #eee; margin-bottom: 12px; }
+        #modal-close { position: absolute; top: 14px; right: 16px; background: none; border: none; font-size: 20px; cursor: pointer; color: #888; }
+        #modal-close:hover { color: #333; }
+
+        .open-badge {
+            display: inline-block; font-size: 11px; font-weight: bold;
+            padding: 2px 8px; border-radius: 20px; margin-bottom: 10px;
+        }
+        .open-badge.open { background: #dcfce7; color: #166534; }
+        .open-badge.closed { background: #fee2e2; color: #dc2626; }
+        .open-badge.unknown { background: #f3f4f6; color: #888; }
+
+        .rating-section { margin-bottom: 14px; }
+        .rating-section label { font-size: 13px; color: #555; display: block; margin-bottom: 6px; }
+        .stars { display: flex; gap: 4px; }
+        .star { font-size: 24px; cursor: pointer; color: #ddd; transition: color 0.15s; user-select: none; }
+        .star:hover, .star.active { color: #f59e0b; }
+        .rating-avg { font-size: 12px; color: #888; margin-top: 6px; }
+
+        .modal-actions { display: flex; gap: 8px; }
+        #route-from-modal-btn { flex: 1; padding: 10px; background: #1e1e2e; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: bold; }
+        #route-from-modal-btn:hover { background: #3b3b52; }
+        #route-from-modal-btn:disabled { background: #ccc; cursor: not-allowed; }
+        #details-from-modal-btn { flex: 1; padding: 10px; background: #3b82f6; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: bold; }
+        #details-from-modal-btn:hover { background: #2563eb; }
+
+        /* Side panel */
+        #side-panel { position: fixed; top: 0; right: -380px; width: 360px; height: 100vh; background: white; box-shadow: -4px 0 20px rgba(0,0,0,0.15); z-index: 1500; transition: right 0.3s ease; display: flex; flex-direction: column; overflow: hidden; }
+        #side-panel.open { right: 0; }
+        #side-panel-header { background: #1e1e2e; color: white; padding: 20px; position: relative; }
+        #side-panel-header h2 { font-size: 18px; margin-bottom: 4px; }
+        #side-panel-header .side-hours { font-size: 12px; margin-top: 4px; }
+        #side-panel-close { position: absolute; top: 16px; right: 16px; background: none; border: none; color: white; font-size: 20px; cursor: pointer; opacity: 0.7; }
+        #side-panel-close:hover { opacity: 1; }
+        #side-panel-body { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+        .detail-section h4 { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #aaa; margin-bottom: 8px; }
+        .detail-section p { font-size: 14px; color: #333; line-height: 1.6; }
+        .side-rating-display { display: flex; align-items: center; gap: 10px; }
+        .side-stars-display { font-size: 20px; letter-spacing: 2px; }
+        .side-rating-info strong { font-size: 18px; color: #f59e0b; }
+        .rating-bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+        .rating-bar-label { font-size: 12px; color: #888; width: 14px; text-align: right; }
+        .rating-bar-track { flex: 1; height: 6px; background: #f0f0f0; border-radius: 3px; overflow: hidden; }
+        .rating-bar-fill { height: 100%; background: #f59e0b; border-radius: 3px; transition: width 0.4s ease; }
+        .rating-bar-count { font-size: 11px; color: #aaa; width: 20px; }
+        #side-directions-btn { width: 100%; padding: 12px; background: #1e1e2e; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: bold; }
+        #side-directions-btn:hover { background: #3b3b52; }
+        #side-directions-btn:disabled { background: #ccc; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+
+    <button class="map-btn" id="settings-btn">⚙️ Settings</button>
+    <button class="map-btn" id="locate-btn">📍 My Location</button>
+
+    <!-- Settings panel -->
+    <div id="settings-panel">
+        <h3>⚙️ Map Settings</h3>
+        <div class="setting-row">
+            <div class="setting-toggle">
+                <label style="margin:0;">🕐 Only show open locations</label>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="toggle-open-only" checked>
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+        </div>
+        <div class="setting-row">
+            <label>📍 Show locations within <span id="radius-label">5</span> km</label>
+            <div class="range-wrap">
+                <input type="range" id="radius-range" min="0" max="20" value="5" step="0.5">
+                <span class="range-val" id="radius-val">5 km</span>
+            </div>
+        </div>
+        <button id="apply-settings-btn">✅ Apply</button>
+    </div>
+
+    <!-- Recommendation info bar -->
+    <div id="rec-bar"></div>
+
+    <!-- Route panel -->
+    <div id="route-panel">
+        <div class="route-top">
+            <div class="route-stat"><div class="value" id="route-time">--</div><div class="label">min</div></div>
+            <div class="route-divider"></div>
+            <div class="route-stat"><div class="value" id="route-dist">--</div><div class="label">km</div></div>
+            <div class="route-divider"></div>
+            <div class="route-destination">
+                <div class="dest-name" id="route-dest-name">--</div>
+                <div class="dest-label">destination</div>
+            </div>
+            <button id="clear-route-btn">✕</button>
+        </div>
+        <div class="mode-selector">
+            <button class="mode-btn active" data-mode="driving">🚗<span>Drive</span></button>
+            <button class="mode-btn" data-mode="walking">🚶<span>Walk</span></button>
+            <button class="mode-btn" data-mode="cycling">🚲<span>Cycle</span></button>
+        </div>
+        <div class="arrival-time">Arrive at <strong id="arrival-time">--</strong></div>
+    </div>
+
+    <!-- Modal -->
+    <div id="modal-overlay">
+        <div id="modal">
+            <button id="modal-close">✕</button>
+            <h2 id="modal-address"></h2>
+            <div id="modal-open-badge"></div>
+            <div id="modal-summary" class="summary"></div>
+            <hr class="divider">
+            <div class="rating-section">
+                <label>Rate this location:</label>
+                <div class="stars" id="star-input">
+                    <span class="star" data-val="1">★</span>
+                    <span class="star" data-val="2">★</span>
+                    <span class="star" data-val="3">★</span>
+                    <span class="star" data-val="4">★</span>
+                    <span class="star" data-val="5">★</span>
+                </div>
+                <div class="rating-avg" id="rating-avg-display"></div>
+            </div>
+            <div class="modal-actions">
+                <button id="route-from-modal-btn">🧭 Directions</button>
+                <button id="details-from-modal-btn">📋 Full Details</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Side panel -->
+    <div id="side-panel">
+        <div id="side-panel-header">
+            <button id="side-panel-close">✕</button>
+            <h2 id="side-panel-name"></h2>
+            <div class="side-hours" id="side-panel-hours"></div>
+        </div>
+        <div id="side-panel-body">
+            <div class="detail-section">
+                <h4>📝 Description</h4>
+                <p id="side-panel-desc"></p>
+            </div>
+            <div class="detail-section">
+                <h4>⭐ Ratings</h4>
+                <div class="side-rating-display">
+                    <div class="side-stars-display" id="side-stars-display">★★★★★</div>
+                    <div class="side-rating-info">
+                        <strong id="side-rating-avg">--</strong>
+                        <span style="color:#aaa;font-size:12px;"> / 5</span><br>
+                        <span id="side-rating-count" style="font-size:12px;color:#aaa;"></span>
+                    </div>
+                </div>
+                <div id="side-rating-bars" style="margin-top:12px;"></div>
+            </div>
+            <button id="side-directions-btn">🧭 Get Directions</button>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        var map = L.map('map').setView([10.8231, 106.6297], 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+
+        var userLat = null, userLng = null, userMarker = null;
+        var routeLayer = null;
+        var currentPinLat = null, currentPinLng = null, currentPinName = null, currentPinIndex = null;
+        var currentMode = 'driving';
+        var allPins = [], allMarkers = [];
+        var settings = { openOnly: true, radiusKm: 5 };
+
+        var osrmProfile = { driving: 'driving', walking: 'foot', cycling: 'bike' };
+        var modeColors  = { driving: '#3b82f6', walking: '#10b981', cycling: '#f59e0b' };
+
+        // ── Helpers ──────────────────────────────────────────
+        function makeSummary(text, maxLen) {
+            maxLen = maxLen || 60;
+            if (!text) return "No description provided.";
+            return text.length > maxLen ? text.substring(0, maxLen).trimEnd() + "…" : text;
+        }
+
+        function getArrivalTime(secs) {
+            var t = new Date(Date.now() + secs * 1000);
+            return t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+
+        function haversineKm(lat1, lng1, lat2, lng2) {
+            var R = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLng = (lng2 - lng1) * Math.PI / 180;
+            var a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLng/2)**2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+        }
+
+        function isOpenNow(pin) {
+            if (!pin.open_time || !pin.close_time) return null; // unknown
+            var now = new Date();
+            var cur = now.getHours() * 60 + now.getMinutes();
+            var parts = function(t) { var p = t.split(':'); return parseInt(p[0])*60 + parseInt(p[1]); };
+            return cur >= parts(pin.open_time) && cur < parts(pin.close_time);
+        }
+
+        function renderStarsDisplay(avg) {
+            if (!avg) return '☆☆☆☆☆';
+            var full = Math.round(avg);
+            return '★'.repeat(full) + '☆'.repeat(5 - full);
+        }
+
+        // ── Settings panel ───────────────────────────────────
+        var rangeInput = document.getElementById('radius-range');
+        rangeInput.addEventListener('input', function() {
+            document.getElementById('radius-label').textContent = this.value;
+            document.getElementById('radius-val').textContent   = this.value + ' km';
+        });
+
+        document.getElementById('settings-btn').addEventListener('click', function(e) {
+            e.stopPropagation();
+            document.getElementById('settings-panel').classList.toggle('open');
+        });
+        document.addEventListener('click', function(e) {
+            if (!document.getElementById('settings-panel').contains(e.target) &&
+                e.target !== document.getElementById('settings-btn')) {
+                document.getElementById('settings-panel').classList.remove('open');
+            }
+        });
+
+        document.getElementById('apply-settings-btn').addEventListener('click', function() {
+            settings.openOnly  = document.getElementById('toggle-open-only').checked;
+            settings.radiusKm  = parseFloat(document.getElementById('radius-range').value);
+            document.getElementById('settings-panel').classList.remove('open');
+            applyFilters();
+        });
+
+        // ── Filter & render markers ──────────────────────────
+        function applyFilters() {
+            var now = new Date();
+            var timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            var shown = 0, hidden = 0;
+
+            allMarkers.forEach(function(obj, idx) {
+                var pin = allPins[idx];
+                var open = isOpenNow(pin);
+
+                // Distance filter (only if user location known)
+                var inRange = true;
+                if (userLat && settings.radiusKm > 0) {
+                    var d = haversineKm(userLat, userLng, pin.lat, pin.lng);
+                    inRange = d <= settings.radiusKm;
+                }
+
+                // Open filter
+                var passOpen = !settings.openOnly || open === true || open === null;
+
+                var visible = inRange && passOpen;
+
+                if (visible) {
+                    if (!map.hasLayer(obj.marker)) map.addLayer(obj.marker);
+                    shown++;
+                } else {
+                    if (map.hasLayer(obj.marker)) map.removeLayer(obj.marker);
+                    hidden++;
+                }
+            });
+
+            // Update rec bar
+            var bar = document.getElementById('rec-bar');
+            if (userLat) {
+                bar.style.display = 'block';
+                bar.innerHTML = `Showing <span>${shown}</span> location${shown !== 1 ? 's' : ''} open now within <span>${settings.radiusKm} km</span> &nbsp;·&nbsp; 🕐 ${timeStr}`;
+            } else {
+                bar.style.display = 'none';
+            }
+        }
+
+        // ── Star rating in modal ─────────────────────────────
+        var selectedRating = 0;
+        document.querySelectorAll('.star').forEach(function(star) {
+            star.addEventListener('mouseover', function() {
+                var v = parseInt(this.dataset.val);
+                document.querySelectorAll('.star').forEach(function(s) {
+                    s.classList.toggle('active', parseInt(s.dataset.val) <= v);
+                });
+            });
+            star.addEventListener('mouseout', function() {
+                document.querySelectorAll('.star').forEach(function(s) {
+                    s.classList.toggle('active', parseInt(s.dataset.val) <= selectedRating);
+                });
+            });
+            star.addEventListener('click', function() {
+                selectedRating = parseInt(this.dataset.val);
+                if (currentPinIndex === null) return;
+                fetch('/api/pins/' + currentPinIndex + '/rate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ rating: selectedRating })
+                })
+                .then(r => r.json())
+                .then(function(data) {
+                    if (data.success) {
+                        allPins[currentPinIndex].ratings = allPins[currentPinIndex].ratings || [];
+                        allPins[currentPinIndex].ratings.push(selectedRating);
+                        document.getElementById('rating-avg-display').textContent =
+                            `⭐ ${data.avg} average (${data.count} rating${data.count !== 1 ? 's' : ''})`;
+                    }
+                });
+            });
+        });
+
+        // ── Modal ────────────────────────────────────────────
+        function openModal(pin, idx) {
+            currentPinLat = pin.lat; currentPinLng = pin.lng;
+            currentPinName = pin.address; currentPinIndex = idx;
+            selectedRating = 0;
+
+            document.getElementById('modal-address').textContent = "📌 " + pin.address;
+            document.getElementById('modal-summary').textContent = makeSummary(pin.description);
+
+            // Open/closed badge
+            var open = isOpenNow(pin);
+            var badge = document.getElementById('modal-open-badge');
+            if (open === true) {
+                badge.innerHTML = `<span class="open-badge open">🟢 Open now · closes ${pin.close_time}</span>`;
+            } else if (open === false) {
+                badge.innerHTML = `<span class="open-badge closed">🔴 Closed · opens ${pin.open_time}</span>`;
+            } else {
+                badge.innerHTML = `<span class="open-badge unknown">⚪ Hours unknown</span>`;
+            }
+
+            // Ratings
+            var ratings = pin.ratings || [];
+            var avg = ratings.length ? (ratings.reduce((a,b)=>a+b,0)/ratings.length).toFixed(1) : null;
+            document.getElementById('rating-avg-display').textContent = avg
+                ? `⭐ ${avg} average (${ratings.length} rating${ratings.length !== 1 ? 's' : ''})`
+                : 'No ratings yet — be the first!';
+            document.querySelectorAll('.star').forEach(s => s.classList.remove('active'));
+
+            var routeBtn = document.getElementById('route-from-modal-btn');
+            routeBtn.textContent = userLat ? "🧭 Directions" : "📍 Enable location first";
+            routeBtn.disabled = !userLat;
+
+            document.getElementById('modal-overlay').classList.add('active');
+        }
+
+        document.getElementById('modal-close').addEventListener('click', function() {
+            document.getElementById('modal-overlay').classList.remove('active');
+        });
+        document.getElementById('modal-overlay').addEventListener('click', function(e) {
+            if (e.target === this) this.classList.remove('active');
+        });
+        document.getElementById('route-from-modal-btn').addEventListener('click', function() {
+            document.getElementById('modal-overlay').classList.remove('active');
+            getRoute(currentPinLat, currentPinLng, currentPinName);
+        });
+        document.getElementById('details-from-modal-btn').addEventListener('click', function() {
+            document.getElementById('modal-overlay').classList.remove('active');
+            openSidePanel(allPins[currentPinIndex], currentPinIndex);
+        });
+
+        // ── Side panel ───────────────────────────────────────
+        function openSidePanel(pin, idx) {
+            var ratings = pin.ratings || [];
+            var avg = ratings.length ? (ratings.reduce((a,b)=>a+b,0)/ratings.length).toFixed(1) : null;
+            var open = isOpenNow(pin);
+
+            document.getElementById('side-panel-name').textContent = "📌 " + pin.address;
+
+            var hoursEl = document.getElementById('side-panel-hours');
+            if (pin.open_time && pin.close_time) {
+                var openLabel = open === true ? '🟢 Open now' : open === false ? '🔴 Closed' : '';
+                hoursEl.textContent = `${openLabel}  ·  🕐 ${pin.open_time} – ${pin.close_time}`;
+            } else {
+                hoursEl.textContent = 'Hours not available';
+            }
+
+            document.getElementById('side-panel-desc').textContent = pin.description || "No description.";
+            document.getElementById('side-stars-display').textContent = renderStarsDisplay(avg);
+            document.getElementById('side-stars-display').style.color = avg ? '#f59e0b' : '#ddd';
+            document.getElementById('side-rating-avg').textContent = avg || '--';
+            document.getElementById('side-rating-count').textContent = ratings.length
+                ? `${ratings.length} rating${ratings.length !== 1 ? 's' : ''}`
+                : 'No ratings yet';
+
+            var barsHtml = '';
+            for (var s = 5; s >= 1; s--) {
+                var sc = ratings.filter(function(r){ return r === s; }).length;
+                var pct = ratings.length ? Math.round((sc / ratings.length) * 100) : 0;
+                barsHtml += `<div class="rating-bar-row">
+                    <div class="rating-bar-label">${s}</div>
+                    <div class="rating-bar-track"><div class="rating-bar-fill" style="width:${pct}%"></div></div>
+                    <div class="rating-bar-count">${sc}</div>
+                </div>`;
+            }
+            document.getElementById('side-rating-bars').innerHTML = barsHtml;
+
+            var dirBtn = document.getElementById('side-directions-btn');
+            dirBtn.disabled = !userLat;
+            dirBtn.textContent = userLat ? "🧭 Get Directions" : "📍 Enable location first";
+            dirBtn.onclick = function() { closeSidePanel(); getRoute(pin.lat, pin.lng, pin.address); };
+
+            document.getElementById('side-panel').classList.add('open');
+            setTimeout(() => map.invalidateSize(), 310);
+        }
+
+        function closeSidePanel() {
+            document.getElementById('side-panel').classList.remove('open');
+            setTimeout(() => map.invalidateSize(), 310);
+        }
+        document.getElementById('side-panel-close').addEventListener('click', closeSidePanel);
+
+        // ── Routing ──────────────────────────────────────────
+        document.querySelectorAll('.mode-btn').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+                this.classList.add('active');
+                currentMode = this.dataset.mode;
+                if (currentPinLat && userLat) getRoute(currentPinLat, currentPinLng, currentPinName);
+            });
+        });
+
+        function getRoute(destLat, destLng, destName) {
+            if (!userLat) { alert("Please enable your location first."); return; }
+            var url = `https://router.project-osrm.org/route/v1/${osrmProfile[currentMode]}/${userLng},${userLat};${destLng},${destLat}?overview=full&geometries=geojson`;
+            fetch(url).then(r => r.json()).then(function(data) {
+                if (!data.routes || !data.routes.length) { alert("Could not find a route."); return; }
+                var route = data.routes[0];
+                if (routeLayer) map.removeLayer(routeLayer);
+                routeLayer = L.geoJSON(route.geometry, {
+                    style: { color: modeColors[currentMode], weight: 5, opacity: 0.85, lineJoin: 'round', lineCap: 'round' }
+                }).addTo(map);
+                map.fitBounds(routeLayer.getBounds(), { padding: [60, 80] });
+                document.getElementById('route-time').textContent = Math.ceil(route.duration / 60);
+                document.getElementById('route-dist').textContent = (route.distance / 1000).toFixed(1);
+                document.getElementById('route-dest-name').textContent = destName;
+                document.getElementById('arrival-time').textContent = getArrivalTime(route.duration);
+                document.getElementById('route-panel').classList.add('active');
+            }).catch(function() { alert("Failed to fetch route."); });
+        }
+
+        document.getElementById('clear-route-btn').addEventListener('click', function() {
+            if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+            document.getElementById('route-panel').classList.remove('active');
+        });
+
+        // ── Load pins ────────────────────────────────────────
+        fetch('/api/pins').then(r => r.json()).then(function(pins) {
+            allPins = pins;
+            pins.forEach(function(pin, idx) {
+                var open = isOpenNow(pin);
+                var labelClass = open === false ? 'pin-label closed' : open === true ? 'pin-label recommended' : 'pin-label';
+                var statusIcon = open === true ? ' 🟢' : open === false ? ' 🔴' : '';
+
+                var marker = L.marker([pin.lat, pin.lng]);
+                marker.bindTooltip(`
+                    <div class="${labelClass}">
+                        <strong>${pin.address}${statusIcon}</strong><br>
+                        <span style="font-weight:normal;color:#555;">${makeSummary(pin.description, 40)}</span>
+                    </div>`, {
+                    permanent: true, direction: 'top', className: '', offset: [0, -10]
+                });
+                marker.on('click', function() { openModal(pin, idx); });
+                marker.addTo(map);
+                allMarkers.push({ marker: marker });
+            });
+            applyFilters();
+        });
+
+        // ── Locate ───────────────────────────────────────────
+        document.getElementById('locate-btn').addEventListener('click', function() {
+            if (!navigator.geolocation) { alert("Geolocation not supported."); return; }
+            navigator.geolocation.getCurrentPosition(function(pos) {
+                userLat = pos.coords.latitude;
+                userLng = pos.coords.longitude;
+                if (userMarker) map.removeLayer(userMarker);
+                userMarker = L.circleMarker([userLat, userLng], {
+                    radius: 10, fillColor: "#4285F4", color: "#fff", weight: 2, fillOpacity: 1
+                }).addTo(map).bindPopup("📍 You are here").openPopup();
+                map.setView([userLat, userLng], 15);
+                applyFilters();
+            }, function() { alert("Could not get your location."); });
+        });
+    </script>
+</body>
+</html>

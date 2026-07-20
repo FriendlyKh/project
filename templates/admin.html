@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Admin - Manage Pins</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: Arial, sans-serif; display: flex; height: 100vh; }
+        #map { flex: 1; height: 100vh; }
+
+        #panel {
+            width: 340px;
+            background: #1e1e2e;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            overflow-y: auto;
+            gap: 8px;
+        }
+
+        #panel h2 { font-size: 18px; }
+        #panel p.hint { font-size: 12px; color: #aaa; margin-bottom: 4px; }
+
+        #panel input, #panel textarea {
+            width: 100%;
+            padding: 10px;
+            border-radius: 6px;
+            border: none;
+            background: #2e2e3e;
+            color: white;
+            font-size: 13px;
+        }
+        #panel textarea { height: 80px; resize: vertical; }
+
+        #address-row { display: flex; gap: 8px; }
+        #address-row input { flex: 1; }
+
+        #lookup-btn {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 10px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            white-space: nowrap;
+        }
+        #lookup-btn:hover { background: #2563eb; }
+        #lookup-btn:disabled { background: #555; cursor: not-allowed; }
+
+        #coords-display {
+            font-size: 12px;
+            padding: 8px 10px;
+            border-radius: 6px;
+            background: #2e2e3e;
+            color: #aaa;
+        }
+        #coords-display.found { color: #4ade80; }
+        #coords-display.error { color: #f87171; }
+
+        #add-btn {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+            width: 100%;
+        }
+        #add-btn:hover { background: #45a049; }
+        #add-btn:disabled { background: #555; cursor: not-allowed; }
+
+        .section-divider {
+            border-top: 1px solid #3e3e4e;
+            padding-top: 12px;
+            margin-top: 4px;
+        }
+
+        #import-btn {
+            width: 100%;
+            padding: 10px;
+            border-radius: 6px;
+            border: none;
+            background: #7c3aed;
+            color: white;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        #import-btn:hover { background: #6d28d9; }
+        #import-btn:disabled { background: #555; cursor: not-allowed; }
+
+        #import-result {
+            margin-top: 8px;
+            font-size: 12px;
+            display: none;
+            white-space: pre-line;
+            line-height: 1.5;
+        }
+
+        #pins-list h3 { font-size: 15px; color: #ccc; margin-top: 8px; margin-bottom: 8px; }
+
+        .pin-item {
+            background: #2e2e3e;
+            border-radius: 8px;
+            padding: 10px;
+            font-size: 13px;
+        }
+        .pin-item strong { display: block; margin-bottom: 4px; color: #7dd3fc; }
+        .pin-item span { color: #aaa; }
+        .pin-item button {
+            margin-top: 8px;
+            background: #e74c3c;
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        .pin-item button:hover { background: #c0392b; }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+
+    <div id="panel">
+        <h2>🗺️ Admin Panel</h2>
+        <p class="hint">Type an address and click Lookup to auto-pin it on the map.</p>
+
+        <div id="address-row">
+            <input type="text" id="address" placeholder="e.g. Bến Thành Market, HCMC" />
+            <button id="lookup-btn">🔍 Lookup</button>
+        </div>
+
+        <div id="coords-display">No location found yet</div>
+
+        <textarea id="description" placeholder="Description..."></textarea>
+
+        <button id="add-btn" disabled>➕ Add Pin</button>
+
+        <div class="section-divider">
+            <p class="hint" style="margin-bottom: 8px;">📂 Or bulk import from <strong>locations.xlsx</strong> in your project folder:</p>
+            <button id="import-btn">📊 Import from Excel</button>
+            <div id="import-result"></div>
+        </div>
+
+        <div id="pins-list">
+            <h3>Saved Pins</h3>
+            <div id="pins-container"></div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        var map = L.map('map').setView([10.8231, 106.6297], 13);
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+
+        var selectedLat = null, selectedLng = null;
+        var tempMarker = null;
+
+        // Lookup address via geocoding
+        document.getElementById('lookup-btn').addEventListener('click', function() {
+            var address = document.getElementById('address').value.trim();
+            if (!address) return alert("Please enter an address.");
+
+            var btn = this;
+            btn.disabled = true;
+            btn.textContent = "⏳ Looking up...";
+
+            fetch(`/api/geocode?address=${encodeURIComponent(address)}`)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.error) {
+                        document.getElementById('coords-display').textContent = "❌ Address not found. Try being more specific.";
+                        document.getElementById('coords-display').className = 'error';
+                        document.getElementById('add-btn').disabled = true;
+                        selectedLat = null; selectedLng = null;
+                    } else {
+                        selectedLat = data.lat;
+                        selectedLng = data.lng;
+
+                        document.getElementById('coords-display').textContent = `✅ Found: ${data.display_name}`;
+                        document.getElementById('coords-display').className = 'found';
+                        document.getElementById('add-btn').disabled = false;
+
+                        if (tempMarker) map.removeLayer(tempMarker);
+                        tempMarker = L.marker([selectedLat, selectedLng])
+                            .addTo(map)
+                            .bindPopup(`📌 ${address}`)
+                            .openPopup();
+                        map.setView([selectedLat, selectedLng], 15);
+                    }
+                })
+                .catch(() => {
+                    document.getElementById('coords-display').textContent = "❌ Geocoding failed. Check your connection.";
+                    document.getElementById('coords-display').className = 'error';
+                })
+                .finally(() => {
+                    btn.disabled = false;
+                    btn.textContent = "🔍 Lookup";
+                });
+        });
+
+        // Trigger lookup on Enter key
+        document.getElementById('address').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') document.getElementById('lookup-btn').click();
+        });
+
+        // Add pin manually
+        document.getElementById('add-btn').addEventListener('click', function() {
+            var address = document.getElementById('address').value.trim();
+            var description = document.getElementById('description').value.trim();
+
+            if (!selectedLat || !selectedLng) return alert("Please lookup an address first.");
+            if (!address) return alert("Please enter an address.");
+
+            fetch('/api/pins', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ lat: selectedLat, lng: selectedLng, address, description })
+            })
+            .then(res => res.json())
+            .then(() => {
+                document.getElementById('address').value = '';
+                document.getElementById('description').value = '';
+                document.getElementById('coords-display').textContent = 'No location found yet';
+                document.getElementById('coords-display').className = '';
+                document.getElementById('add-btn').disabled = true;
+                if (tempMarker) { map.removeLayer(tempMarker); tempMarker = null; }
+                selectedLat = null; selectedLng = null;
+                loadPins();
+            });
+        });
+
+        // Import from Excel
+        document.getElementById('import-btn').addEventListener('click', function() {
+            var btn = this;
+            var resultDiv = document.getElementById('import-result');
+
+            btn.disabled = true;
+            btn.textContent = '⏳ Importing...';
+            resultDiv.style.display = 'none';
+
+            fetch('/api/import-excel', { method: 'POST' })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.error) {
+                        resultDiv.style.color = '#f87171';
+                        resultDiv.textContent = '❌ ' + data.error;
+                    } else {
+                        var msg = `✅ Imported: ${data.success.length} pin(s)`;
+                        if (data.failed.length > 0) {
+                            msg += `\n⚠️ Skipped: ${data.failed.map(f => f.name + ' (' + f.reason + ')').join(', ')}`;
+                        }
+                        resultDiv.style.color = '#4ade80';
+                        resultDiv.textContent = msg;
+                        loadPins();
+                    }
+                    resultDiv.style.display = 'block';
+                })
+                .catch(() => {
+                    resultDiv.style.color = '#f87171';
+                    resultDiv.textContent = '❌ Import failed.';
+                    resultDiv.style.display = 'block';
+                })
+                .finally(() => {
+                    btn.disabled = false;
+                    btn.textContent = '📊 Import from Excel';
+                });
+        });
+
+        // Load pins
+        function loadPins() {
+            fetch('/api/pins')
+                .then(res => res.json())
+                .then(pins => {
+                    map.eachLayer(layer => {
+                        if (layer instanceof L.Marker && layer !== tempMarker) map.removeLayer(layer);
+                    });
+
+                    var container = document.getElementById('pins-container');
+                    container.innerHTML = '';
+
+                    pins.forEach((pin, i) => {
+                        L.marker([pin.lat, pin.lng]).addTo(map)
+                            .bindPopup(`<strong>${pin.address}</strong><br>${pin.description}`);
+
+                        var div = document.createElement('div');
+                        div.className = 'pin-item';
+                        div.innerHTML = `
+                            <strong>📌 ${pin.address}</strong>
+                            <span>${pin.description}</span>
+                            <button onclick="deletePin(${i})">🗑 Delete</button>
+                        `;
+                        container.appendChild(div);
+                    });
+                });
+        }
+
+        function deletePin(index) {
+            if (!confirm("Delete this pin?")) return;
+            fetch(`/api/pins/${index}`, { method: 'DELETE' })
+                .then(() => loadPins());
+        }
+
+        loadPins();
+    </script>
+</body>
+</html>
